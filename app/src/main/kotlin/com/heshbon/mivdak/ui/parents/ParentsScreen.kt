@@ -86,7 +86,13 @@ fun ParentsScreen(
     onBackToMap: () -> Unit,
     onOpenStation: (String) -> Unit
 ) {
-    val app = LocalContext.current.applicationContext as HeshbonApp
+    val context = LocalContext.current
+    val app = context.applicationContext as HeshbonApp
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
+    }
     val repository = remember { app.repository }
     val playerStats by repository.playerStatsFlow.collectAsStateWithLifecycle()
     val recentExams by repository.observeRecentExams().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -157,7 +163,9 @@ fun ParentsScreen(
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 // Summary Stats Card
                 item {
@@ -253,7 +261,9 @@ fun ParentsScreen(
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 item {
                     Card(
@@ -446,6 +456,28 @@ fun ParentsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Version & Creator Credit Footer (Always visible in Parents Screen)
+        Surface(
+            color = Color(0xFFF1F5F9),
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "גרסה $appVersion  •  נוצר ע\"י צחי דוד",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF475569)
+                )
             }
         }
     }
