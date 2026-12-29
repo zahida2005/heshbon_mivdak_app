@@ -97,6 +97,13 @@ fun StationPracticeScreen(
 
     val questionsQueue = remember(topicId) { mutableStateListOf<MathQuestion>() }
     var currentIndex by remember(topicId) { mutableIntStateOf(0) }
+    var roundNumber by remember(topicId) { mutableIntStateOf(0) }
+    var isStationCompleted by remember(topicId) { mutableStateOf(false) }
+    var sessionAnswered by remember(topicId) { mutableIntStateOf(0) }
+    var sessionCorrect by remember(topicId) { mutableIntStateOf(0) }
+    var sessionStarsEarned by remember(topicId) { mutableIntStateOf(0) }
+    var sessionCoinsEarned by remember(topicId) { mutableIntStateOf(0) }
+
     var selectedDifficulty by remember(topicId) { mutableStateOf<Difficulty?>(null) }
     var aiGenDifficulty by remember(topicId) { mutableStateOf(Difficulty.MEDIUM) }
 
@@ -115,11 +122,16 @@ fun StationPracticeScreen(
     var isGeneratingAi by remember { mutableStateOf(false) }
     var aiStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(topicId, selectedDifficulty) {
+    LaunchedEffect(topicId, selectedDifficulty, roundNumber) {
         val loaded = repository.getQuestionsForStation(topicId, selectedDifficulty)
         questionsQueue.clear()
         questionsQueue.addAll(loaded)
         currentIndex = 0
+        isStationCompleted = false
+        sessionAnswered = 0
+        sessionCorrect = 0
+        sessionStarsEarned = 0
+        sessionCoinsEarned = 0
         selectedAnswer = null
         isSubmitted = false
         lastReward = null
@@ -354,7 +366,19 @@ fun StationPracticeScreen(
                 }
             }
 
-            if (currentQuestion == null) {
+            if (isStationCompleted) {
+                StationCompletedSummaryCard(
+                    topicTitle = "תחנה ${topic.stationNumber}: ${topic.titleHebrew}",
+                    topicEmoji = topic.iconEmoji,
+                    totalAnswered = sessionAnswered,
+                    correctCount = sessionCorrect,
+                    starsEarned = sessionStarsEarned,
+                    coinsEarned = sessionCoinsEarned,
+                    accentColor = themeColor,
+                    onBackToMap = onBackToMap,
+                    onStartNewRound = { roundNumber += 1 }
+                )
+            } else if (currentQuestion == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -458,7 +482,7 @@ fun StationPracticeScreen(
                                 onUseFreeze = {
                                     if (repository.consumeHint(ShopCatalog.HINT_FREEZE)) {
                                         isTimerFrozen = true
-                                        hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+5 🪙) שמור לכם!"
+                                        hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+1 🪙) שמור לכם!"
                                     } else {
                                         hintNotice = "אין רמזי 'שעון עצר קפוא' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
                                     }
@@ -499,14 +523,18 @@ fun StationPracticeScreen(
                                     isAnswerCorrect = correct
                                     isSubmitted = true
 
-                                    val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 5 else 0
+                                    val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 1 else 0
                                     speedBonusAwarded = speedCoins
+                                    sessionAnswered += 1
+                                    if (correct) sessionCorrect += 1
 
                                     scope.launch {
                                         val reward = repository.recordQuestionAttempt(currentQuestion, correct)
                                         if (speedCoins > 0) {
                                             repository.addCoins(speedCoins)
                                         }
+                                        sessionStarsEarned += reward.starsAdded
+                                        sessionCoinsEarned += reward.coinsAdded + speedCoins
                                         lastReward = reward
                                         if (!correct) {
                                             // Immediately queue a similar twin question right after this one!
@@ -523,28 +551,115 @@ fun StationPracticeScreen(
 
                 // Friendly Feedback & Mistake-Learning Panel
                 if (isSubmitted) {
+                    val isFinalQuestionOfSession = isAnswerCorrect && (currentIndex + 1 >= questionsQueue.size)
                     FeedbackAndExplanationCard(
                         question = currentQuestion,
                         userAnswer = selectedAnswer.orEmpty(),
                         isCorrect = isAnswerCorrect,
                         reward = lastReward,
                         speedBonusCoins = speedBonusAwarded,
+                        isFinalQuestion = isFinalQuestionOfSession,
                         onNextQuestion = {
                             if (currentIndex + 1 < questionsQueue.size) {
                                 currentIndex += 1
+                                selectedAnswer = null
+                                isSubmitted = false
+                                lastReward = null
+                                speedBonusAwarded = 0
                             } else {
-                                currentIndex = 0
+                                // All questions in this station workout are done — finish cleanly without looping!
+                                isStationCompleted = true
                             }
-                            selectedAnswer = null
-                            isSubmitted = false
-                            lastReward = null
-                            speedBonusAwarded = 0
                         }
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun StationCompletedSummaryCard(
+    topicTitle: String,
+    topicEmoji: String,
+    totalAnswered: Int,
+    correctCount: Int,
+    starsEarned: Int,
+    coinsEarned: Int,
+    accentColor: Color,
+    onBackToMap: () -> Unit,
+    onStartNewRound: () -> Unit
+) {
+    val accuracy = if (totalAnswered == 0) 0 else ((correctCount * 100.0) / totalAnswered).toInt()
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(3.dp, MasteryGreen),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(text = "🏆 $topicEmoji", fontSize = 42.sp)
+            Text(
+                text = "סיימתם את התרגיל בתחנה!",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+            Text(
+                text = topicTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = accentColor,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "עניתם נכון על $correctCount מתוך $totalAnswered שאלות ($accuracy%)",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color(0xFF475569)
+            )
+
+            Surface(
+                color = GoldAmberLight,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.5.dp, GoldAmber)
+            ) {
+                Text(
+                    text = "שלל התרגיל: +$starsEarned ⭐   •   +$coinsEarned 🪙",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color(0xFF92400E),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+
+            Button(
+                onClick = onBackToMap,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MasteryGreen),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 54.dp)
+            ) {
+                Text("🏰 חזרה למפת המסע", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+
+            FilledTonalButton(
+                onClick = onStartNewRound,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("🔄 תרגל סבב חדש בתחנה זו", fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -557,6 +672,7 @@ private fun FeedbackAndExplanationCard(
     isCorrect: Boolean,
     reward: RewardOutcome?,
     speedBonusCoins: Int,
+    isFinalQuestion: Boolean,
     onNextQuestion: () -> Unit
 ) {
     val bgColor = if (isCorrect) Color(0xFFECFDF5) else WarmOrangeLight.copy(alpha = 0.7f)
@@ -573,7 +689,7 @@ private fun FeedbackAndExplanationCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (isCorrect) {
-                val totalCoins = (reward?.coinsAdded ?: 10) + speedBonusCoins
+                val totalCoins = (reward?.coinsAdded ?: 2) + speedBonusCoins
                 val speedSuffix = if (speedBonusCoins > 0) " כולל בונוס מהירות!" else ""
                 Text(
                     text = if (reward?.comboActivated == true) {
@@ -635,10 +751,10 @@ private fun FeedbackAndExplanationCard(
                     .defaultMinSize(minHeight = 56.dp)
             ) {
                 Text(
-                    text = if (isCorrect) {
-                        "המשך לשאלה הבאה ⬅️"
-                    } else {
-                        "💪 הבנתי! תנו לי שאלה דומה לתיקון וחיזוק הביטחון!"
+                    text = when {
+                        isFinalQuestion -> "🏁 סיום התרגיל וסיכום!"
+                        isCorrect -> "המשך לשאלה הבאה ⬅️"
+                        else -> "💪 הבנתי! תנו לי שאלה דומה לתיקון וחיזוק הביטחון!"
                     },
                     style = MaterialTheme.typography.titleMedium
                 )

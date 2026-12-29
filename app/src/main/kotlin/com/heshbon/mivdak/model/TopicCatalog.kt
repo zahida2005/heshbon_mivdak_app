@@ -22,9 +22,9 @@ enum class Kingdom(
 
 @Serializable
 enum class Difficulty(val labelHebrew: String, val starsReward: Int, val coinsReward: Int) {
-    EASY("קל", 1, 10),
-    MEDIUM("בינוני", 2, 15),
-    CHALLENGING("מאתגר", 3, 25)
+    EASY("קל", 1, 2),
+    MEDIUM("בינוני", 2, 2),
+    CHALLENGING("מאתגר", 3, 3)
 }
 
 enum class MasteryStatus(val labelHebrew: String) {

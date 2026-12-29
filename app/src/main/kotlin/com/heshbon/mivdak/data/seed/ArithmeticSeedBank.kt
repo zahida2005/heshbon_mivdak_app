@@ -723,5 +723,5 @@ object ArithmeticSeedBank {
                 denominator2 = 2
             )
         )
-    )
+    ) + ArithmeticExtraSeedBank.buildQuestions()
 }

@@ -41,13 +41,15 @@ class MainScreenViewModelTest {
     }
 
     @Test
-    fun `seed question bank covers every single topic with valid options and explanations`() {
+    fun `seed question bank covers every single topic with at least 10 valid questions`() {
         val allSeed = SeedQuestionCatalog.allSeedQuestions
-        assertTrue("Expected at least 65 seed questions", allSeed.size >= 65)
+        assertTrue("Expected at least 170 seed questions, got ${allSeed.size}", allSeed.size >= 170)
+        assertEquals("All seed question IDs must be unique", allSeed.size, allSeed.map { it.id }.distinct().size)
+        assertTrue("Per-exercise coin rewards must be 2-3 coins", Difficulty.entries.all { it.coinsReward in 2..3 })
 
         for (topic in TopicCatalog.allTopics) {
             val forTopic = allSeed.filter { it.topicId == topic.id }
-            assertTrue("Topic ${topic.id} must have >= 4 seed questions", forTopic.size >= 4)
+            assertTrue("Topic ${topic.id} must have >= 10 seed questions, got ${forTopic.size}", forTopic.size >= 10)
             forTopic.forEach { q ->
                 assertTrue(q.questionText.isNotBlank())
                 assertTrue(q.correctAnswer.isNotBlank())
@@ -255,6 +257,12 @@ class MainScreenViewModelTest {
         assertEquals(true, repo.consumeHint(com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE))
         assertEquals(0, repo.playerStatsFlow.value.freezeHints)
         assertEquals(false, repo.consumeHint(com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE))
+
+        // Every station workout returns >= 10 questions even with a difficulty filter
+        for (topic in TopicCatalog.allTopics) {
+            assertTrue(repo.getQuestionsForStation(topic.id, null).size >= 10)
+            assertTrue(repo.getQuestionsForStation(topic.id, Difficulty.EASY).size >= 10)
+        }
     }
 }
 
@@ -266,6 +274,8 @@ private class FakeInMemoryDao : HeshbonDao {
     private val examsFlow = MutableStateFlow<List<ExamResultEntity>>(emptyList())
 
     override suspend fun countAllQuestions(): Int = questions.size
+    override suspend fun countSeedQuestions(): Int =
+        questions.values.count { !it.isAiGenerated }
     override suspend fun countAiQuestionsForTopic(topicId: String): Int =
         questions.values.count { it.topicId == topicId && it.isAiGenerated }
 

@@ -261,8 +261,8 @@ fun QuestionTimerAndHintsBar(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val label = when {
-                        isFrozen -> "❄️ שעון קפוא! (+5 🪙 בונוס)"
-                        secondsLeft > 0 -> "⏱️ ${secondsLeft}שנ' לבונוס +5 🪙"
+                        isFrozen -> "❄️ שעון קפוא! (+1 🪙 בונוס)"
+                        secondsLeft > 0 -> "⏱️ ${secondsLeft}שנ' לבונוס +1 🪙"
                         else -> "⏱️ ללא לחץ זמן"
                     }
                     Text(

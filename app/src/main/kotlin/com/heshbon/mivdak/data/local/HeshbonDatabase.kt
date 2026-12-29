@@ -15,6 +15,9 @@ interface HeshbonDao {
     @Query("SELECT COUNT(*) FROM questions")
     suspend fun countAllQuestions(): Int
 
+    @Query("SELECT COUNT(*) FROM questions WHERE isAiGenerated = 0")
+    suspend fun countSeedQuestions(): Int
+
     @Query("SELECT COUNT(*) FROM questions WHERE topicId = :topicId AND isAiGenerated = 1")
     suspend fun countAiQuestionsForTopic(topicId: String): Int
 

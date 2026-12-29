@@ -32,8 +32,8 @@ class HeshbonRepository(
     val hasApiKeyFlow: StateFlow<Boolean> = keyAndStatsStore.hasValidApiKeyFlow
 
     suspend fun ensureSeedDataLoaded() {
-        val existingCount = dao.countAllQuestions()
-        if (existingCount < SeedQuestionCatalog.allSeedQuestions.size) {
+        val existingSeedCount = dao.countSeedQuestions()
+        if (existingSeedCount < SeedQuestionCatalog.allSeedQuestions.size) {
             val entities = SeedQuestionCatalog.allSeedQuestions.mapIndexed { idx, question ->
                 QuestionEntity.fromDomain(question, timestampMs = 1_700_000_000_000L + idx)
             }
@@ -80,15 +80,18 @@ class HeshbonRepository(
         difficultyFilter: Difficulty? = null
     ): List<MathQuestion> {
         ensureSeedDataLoaded()
-        val entities = if (difficultyFilter != null) {
-            val filtered = dao.getQuestionsByTopicAndDifficulty(topicId, difficultyFilter.name)
-            filtered.ifEmpty { dao.getQuestionsByTopic(topicId) }
-        } else {
-            dao.getQuestionsByTopic(topicId)
+        val allForTopic = dao.getQuestionsByTopic(topicId).map { it.toDomain() }
+        if (difficultyFilter == null) {
+            return allForTopic.shuffled()
         }
-        val mapped = entities.map { it.toDomain() }
-        // Keep interactive seed questions first or mixed nicely with AI cached questions
-        return mapped.shuffled()
+        val matching = allForTopic.filter { it.difficulty == difficultyFilter }.shuffled()
+        if (matching.size >= MIN_QUESTIONS_PER_STATION) {
+            return matching
+        }
+        val matchingIds = matching.map { it.id }.toSet()
+        val topUp = allForTopic.filter { it.id !in matchingIds }.shuffled()
+            .take((MIN_QUESTIONS_PER_STATION - matching.size).coerceAtLeast(0))
+        return matching + topUp
     }
 
     suspend fun buildExamSimulationSet(questionCount: Int = 18): List<MathQuestion> {
@@ -176,7 +179,7 @@ class HeshbonRepository(
             )
         )
         val bonusStars = (correctAnswers / 3).coerceAtLeast(1)
-        val bonusCoins = correctAnswers * 10
+        val bonusCoins = correctAnswers
         keyAndStatsStore.recordExamCompleted(bonusStars, bonusCoins)
     }
 
@@ -217,5 +220,9 @@ class HeshbonRepository(
     suspend fun resetAllProgress() {
         dao.clearAllProgress()
         keyAndStatsStore.resetStats()
+    }
+
+    companion object {
+        const val MIN_QUESTIONS_PER_STATION = 10
     }
 }

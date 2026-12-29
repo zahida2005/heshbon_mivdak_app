@@ -513,6 +513,66 @@ private fun ShapeDiagramCanvas(shapeKind: String) {
                 drawEqualTick(pts[2], pts[3], 2)
             }
 
+            "TRI_RIGHT_SCALENE" -> {
+                val pCorner = Offset(w * 0.18f, h * 0.80f)
+                val pTop = Offset(w * 0.18f, h * 0.30f)
+                val pRight = Offset(w * 0.88f, h * 0.80f)
+                drawPolygonWithFill(listOf(pCorner, pTop, pRight), RoyalBlue)
+                val sq = 16.dp.toPx()
+                drawRect(
+                    color = Color(0xFFDC2626),
+                    topLeft = Offset(pCorner.x, pCorner.y - sq),
+                    size = Size(sq, sq),
+                    style = Stroke(width = 4f)
+                )
+            }
+
+            "TRI_ACUTE_ISO" -> {
+                val pLeft = Offset(w * 0.26f, h * 0.82f)
+                val pRight = Offset(w * 0.74f, h * 0.82f)
+                val pTop = Offset(w * 0.50f, h * 0.16f)
+                drawPolygonWithFill(listOf(pLeft, pTop, pRight), EmeraldGreen)
+                drawEqualTick(pLeft, pTop, 1)
+                drawEqualTick(pTop, pRight, 1)
+            }
+
+            "QUAD_RECTANGLE" -> {
+                val left = w * 0.14f
+                val right = w * 0.86f
+                val top = h * 0.24f
+                val bottom = h * 0.76f
+                val pts = listOf(
+                    Offset(left, top),
+                    Offset(right, top),
+                    Offset(right, bottom),
+                    Offset(left, bottom)
+                )
+                drawPolygonWithFill(pts, RoyalBlue)
+                val sq = 12.dp.toPx()
+                drawRect(Color(0xFFDC2626), Offset(left, top), Size(sq, sq), style = Stroke(3.5f))
+                drawRect(Color(0xFFDC2626), Offset(right - sq, top), Size(sq, sq), style = Stroke(3.5f))
+                drawRect(Color(0xFFDC2626), Offset(right - sq, bottom - sq), Size(sq, sq), style = Stroke(3.5f))
+                drawRect(Color(0xFFDC2626), Offset(left, bottom - sq), Size(sq, sq), style = Stroke(3.5f))
+                drawEqualTick(pts[0], pts[1], 1)
+                drawEqualTick(pts[2], pts[3], 1)
+                drawEqualTick(pts[1], pts[2], 2)
+                drawEqualTick(pts[3], pts[0], 2)
+            }
+
+            "QUAD_PARALLELOGRAM" -> {
+                val pts = listOf(
+                    Offset(w * 0.26f, h * 0.24f),
+                    Offset(w * 0.88f, h * 0.24f),
+                    Offset(w * 0.74f, h * 0.78f),
+                    Offset(w * 0.12f, h * 0.78f)
+                )
+                drawPolygonWithFill(pts, PurpleMagic)
+                drawEqualTick(pts[0], pts[1], 1)
+                drawEqualTick(pts[2], pts[3], 1)
+                drawEqualTick(pts[1], pts[2], 2)
+                drawEqualTick(pts[3], pts[0], 2)
+            }
+
             else -> {
                 val pts = listOf(
                     Offset(w * 0.15f, h * 0.25f),

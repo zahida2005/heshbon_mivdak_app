@@ -252,7 +252,7 @@ fun ExamMarathonScreen(
                             onUseFreeze = {
                                 if (repository.consumeHint(ShopCatalog.HINT_FREEZE)) {
                                     isTimerFrozen = true
-                                    hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+5 🪙) שמור לכם!"
+                                    hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+1 🪙) שמור לכם!"
                                 } else {
                                     hintNotice = "אין רמזי 'שעון עצר קפוא' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
                                 }
@@ -288,7 +288,7 @@ fun ExamMarathonScreen(
                                 val correct = normUser.equals(normExpected, ignoreCase = true) ||
                                     userAns.trim() == currentQ.correctAnswer.trim()
 
-                                val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 5 else 0
+                                val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 1 else 0
                                 attempts.add(ExamAttemptRecord(currentQ, userAns, correct))
                                 scope.launch {
                                     repository.recordQuestionAttempt(currentQ, correct)
@@ -385,7 +385,7 @@ private fun ExamSummaryContent(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = "בונוס סיום מבחן: +${(correctCount / 3).coerceAtLeast(1)} ⭐   +${correctCount * 10} 🪙",
+                        text = "בונוס סיום מבחן: +${(correctCount / 3).coerceAtLeast(1)} ⭐   +$correctCount 🪙",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF92400E),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
