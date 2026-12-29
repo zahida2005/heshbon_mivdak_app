@@ -139,5 +139,11 @@ data class PlayerStats(
     val totalCoins: Int = 0,
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
-    val examsCompleted: Int = 0
+    val examsCompleted: Int = 0,
+    val avatarId: String = "",
+    val accessoryId: String = "",
+    val backgroundId: String = ShopCatalog.DEFAULT_BACKGROUND_ID,
+    val ownedItems: Set<String> = emptySet(),
+    val freezeHints: Int = 0,
+    val eliminateHints: Int = 0
 )

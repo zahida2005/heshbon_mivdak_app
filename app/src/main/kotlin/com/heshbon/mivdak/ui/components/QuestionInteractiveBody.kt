@@ -27,11 +27,34 @@ fun QuestionInteractiveBody(
     question: MathQuestion,
     isSubmitted: Boolean,
     selectedAnswer: String?,
-    onSubmitAnswer: (String) -> Unit
+    onSubmitAnswer: (String) -> Unit,
+    eliminatedOptions: Set<String> = emptySet()
 ) {
+    val effectiveQuestion = if (eliminatedOptions.isEmpty() || question.options.isEmpty()) {
+        question
+    } else {
+        question.copy(options = question.options.filter { it !in eliminatedOptions })
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (eliminatedOptions.isNotEmpty()) {
+            Surface(
+                color = androidx.compose.ui.graphics.Color(0xFFFEF3C7),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "🧹 רמז הופעל: נמחקה תשובה שגויה (${eliminatedOptions.joinToString(", ")})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = androidx.compose.ui.graphics.Color(0xFFB45309),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         // Helpful visual unit conversion ladder for Geometry Station 5 (יחידות מידה)
-        if (question.topicId == TopicCatalog.GEOM_5_UNITS) {
+        if (effectiveQuestion.topicId == TopicCatalog.GEOM_5_UNITS) {
             Surface(
                 color = EmeraldGreenLight.copy(alpha = 0.6f),
                 shape = RoundedCornerShape(12.dp),
@@ -48,19 +71,19 @@ fun QuestionInteractiveBody(
             }
         }
 
-        when (question.interactionType) {
+        when (effectiveQuestion.interactionType) {
             InteractionType.DIGIT_HIGHLIGHT_VALUE -> {
-                val highlight = question.payload?.highlightDigitChar ?: ""
+                val highlight = effectiveQuestion.payload?.highlightDigitChar ?: ""
                 HighlightedDigitNumberCard(
-                    numberLtr = question.equationLtr,
+                    numberLtr = effectiveQuestion.equationLtr,
                     highlightDigit = highlight
                 )
-                question.options.forEach { opt ->
+                effectiveQuestion.options.forEach { opt ->
                     MathOptionButton(
                         optionText = opt,
                         isSelected = selectedAnswer == opt,
                         isSubmitted = isSubmitted,
-                        isCorrectOption = opt == question.correctAnswer,
+                        isCorrectOption = opt == effectiveQuestion.correctAnswer,
                         enabled = !isSubmitted,
                         onClick = { onSubmitAnswer(opt) }
                     )
@@ -69,7 +92,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.INEQUALITY_BUILDER -> {
                 InequalityBuilderWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -78,7 +101,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.DECIMAL_BLOCKS_BUILDER -> {
                 DecimalBlocksBuilderWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     onSubmitAnswer = onSubmitAnswer
                 )
@@ -86,7 +109,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.VERTICAL_MATH_GRID -> {
                 VerticalMathGridWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     onSubmitAnswer = onSubmitAnswer
                 )
@@ -94,7 +117,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.ORDER_OF_OPERATIONS_STEPPER -> {
                 OrderOfOperationsStepperWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -103,7 +126,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.TWO_STEP_WORD_PROBLEM -> {
                 TwoStepWordProblemWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -112,7 +135,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.NUMBER_LINE -> {
                 InteractiveNumberLineWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -121,7 +144,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.FRACTION_VISUAL -> {
                 FractionVisualizerWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -130,7 +153,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.POLYGON_DIAGONALS -> {
                 PolygonDiagonalsWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -139,7 +162,7 @@ fun QuestionInteractiveBody(
 
             InteractionType.GEOMETRY_SHAPE_VISUAL -> {
                 GeometryShapeVisualWidget(
-                    question = question,
+                    question = effectiveQuestion,
                     isSubmitted = isSubmitted,
                     selectedAnswer = selectedAnswer,
                     onSubmitAnswer = onSubmitAnswer
@@ -147,23 +170,23 @@ fun QuestionInteractiveBody(
             }
 
             InteractionType.MULTIPLE_CHOICE -> {
-                if (question.equationLtr.isNotBlank() && question.equationLtr != "?") {
-                    val subtitle = if (question.topicId == TopicCatalog.ARITH_8_SOLVED_EXPR_WORD) {
+                if (effectiveQuestion.equationLtr.isNotBlank() && effectiveQuestion.equationLtr != "?") {
+                    val subtitle = if (effectiveQuestion.topicId == TopicCatalog.ARITH_8_SOLVED_EXPR_WORD) {
                         "התרגיל הפתור הנתון:"
                     } else {
                         null
                     }
                     LtrEquationBanner(
-                        equationLtr = question.equationLtr,
+                        equationLtr = effectiveQuestion.equationLtr,
                         subtitleHebrew = subtitle
                     )
                 }
-                question.options.forEach { opt ->
+                effectiveQuestion.options.forEach { opt ->
                     MathOptionButton(
                         optionText = opt,
                         isSelected = selectedAnswer == opt,
                         isSubmitted = isSubmitted,
-                        isCorrectOption = opt == question.correctAnswer,
+                        isCorrectOption = opt == effectiveQuestion.correctAnswer,
                         enabled = !isSubmitted,
                         onClick = { onSubmitAnswer(opt) }
                     )

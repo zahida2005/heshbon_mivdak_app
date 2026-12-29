@@ -46,11 +46,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heshbon.mivdak.HeshbonApp
 import com.heshbon.mivdak.model.MathQuestion
+import com.heshbon.mivdak.model.ShopCatalog
 import com.heshbon.mivdak.model.TopicCatalog
+import com.heshbon.mivdak.ui.components.AvatarBadge
 import com.heshbon.mivdak.ui.components.LtrMathBox
 import com.heshbon.mivdak.ui.components.QuestionInteractiveBody
+import com.heshbon.mivdak.ui.components.QuestionTimerAndHintsBar
 import com.heshbon.mivdak.ui.components.isPureMathExpression
 import com.heshbon.mivdak.ui.theme.GoldAmber
 import com.heshbon.mivdak.ui.theme.GoldAmberLight
@@ -62,6 +68,7 @@ import com.heshbon.mivdak.ui.theme.RoyalBlue
 import com.heshbon.mivdak.ui.theme.RoyalBlueDark
 import com.heshbon.mivdak.ui.theme.RoyalBlueLight
 import com.heshbon.mivdak.ui.theme.WarmOrangeLight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class ExamAttemptRecord(
@@ -70,6 +77,7 @@ private data class ExamAttemptRecord(
     val isCorrect: Boolean
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExamMarathonScreen(
     questionCount: Int,
@@ -78,6 +86,7 @@ fun ExamMarathonScreen(
 ) {
     val app = LocalContext.current.applicationContext as HeshbonApp
     val repository = remember { app.repository }
+    val playerStats by repository.playerStatsFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var examQuestions by remember { mutableStateOf<List<MathQuestion>>(emptyList()) }
@@ -85,11 +94,33 @@ fun ExamMarathonScreen(
     val attempts = remember { mutableStateListOf<ExamAttemptRecord>() }
     var isExamFinished by remember { mutableStateOf(false) }
 
+    // Per-question speed bonus timer & hints
+    var secondsLeft by remember { mutableIntStateOf(30) }
+    var isTimerFrozen by remember { mutableStateOf(false) }
+    var eliminatedOptions by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hintNotice by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(questionCount) {
         examQuestions = repository.buildExamSimulationSet(questionCount.coerceIn(15, 20))
         currentIndex = 0
         attempts.clear()
         isExamFinished = false
+    }
+
+    LaunchedEffect(currentIndex) {
+        secondsLeft = 30
+        isTimerFrozen = false
+        eliminatedOptions = emptySet()
+        hintNotice = null
+    }
+
+    LaunchedEffect(currentIndex, isExamFinished, isTimerFrozen, examQuestions.size) {
+        while (examQuestions.isNotEmpty() && !isExamFinished && !isTimerFrozen && secondsLeft > 0) {
+            delay(1_000L)
+            if (!isExamFinished && !isTimerFrozen && secondsLeft > 0) {
+                secondsLeft -= 1
+            }
+        }
     }
 
     Column(
@@ -105,25 +136,39 @@ fun ExamMarathonScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconButton(onClick = onBackToMap) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "יציאה מהמבחן")
                     }
+                    AvatarBadge(
+                        avatarId = playerStats.avatarId,
+                        accessoryId = playerStats.accessoryId,
+                        sizeDp = 36.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "🏆 מרתון מבחן מחצית א'",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = InkDark
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                        maxLines = 1
                     )
                 }
                 if (examQuestions.isNotEmpty() && !isExamFinished) {
                     Text(
-                        text = "שאלה ${currentIndex + 1} / ${examQuestions.size}",
+                        text = "שאלה ${currentIndex + 1}/${examQuestions.size}",
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF92400E)
+                        fontSize = 13.sp,
+                        color = Color(0xFF92400E),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -153,6 +198,23 @@ fun ExamMarathonScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (playerStats.currentStreak >= 3) {
+                    Surface(
+                        color = GoldAmberLight,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.5.dp, GoldAmber),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "🔥 קומבו אש פעיל! רצף ${playerStats.currentStreak} מעניק ×2 כוכבים ומטבעות!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB45309),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -176,6 +238,39 @@ fun ExamMarathonScreen(
                             )
                         }
 
+                        val wrongCandidates = currentQ.options.filter { opt ->
+                            opt.trim() != currentQ.correctAnswer.trim() && opt !in eliminatedOptions
+                        }
+                        val canEliminate = currentQ.options.size >= 3 && wrongCandidates.isNotEmpty()
+
+                        QuestionTimerAndHintsBar(
+                            secondsLeft = secondsLeft,
+                            isFrozen = isTimerFrozen,
+                            freezeHintsCount = playerStats.freezeHints,
+                            eliminateHintsCount = playerStats.eliminateHints,
+                            canEliminateOption = canEliminate,
+                            onUseFreeze = {
+                                if (repository.consumeHint(ShopCatalog.HINT_FREEZE)) {
+                                    isTimerFrozen = true
+                                    hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+5 🪙) שמור לכם!"
+                                } else {
+                                    hintNotice = "אין רמזי 'שעון עצר קפוא' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
+                                }
+                            },
+                            onUseEliminate = {
+                                if (wrongCandidates.isEmpty()) {
+                                    hintNotice = "לא נותרו תשובות שגויות למחיקה בשאלה זו."
+                                } else if (repository.consumeHint(ShopCatalog.HINT_ELIMINATE)) {
+                                    val picked = wrongCandidates.random()
+                                    eliminatedOptions = eliminatedOptions + picked
+                                    hintNotice = null
+                                } else {
+                                    hintNotice = "אין רמזי 'מחיקת תשובה שגויה' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
+                                }
+                            },
+                            hintNotice = hintNotice
+                        )
+
                         Text(
                             text = currentQ.questionText,
                             style = MaterialTheme.typography.headlineSmall,
@@ -186,15 +281,20 @@ fun ExamMarathonScreen(
                             question = currentQ,
                             isSubmitted = false,
                             selectedAnswer = null,
+                            eliminatedOptions = eliminatedOptions,
                             onSubmitAnswer = { userAns ->
                                 val normUser = userAns.replace(",", "").trim()
                                 val normExpected = currentQ.correctAnswer.replace(",", "").trim()
                                 val correct = normUser.equals(normExpected, ignoreCase = true) ||
                                     userAns.trim() == currentQ.correctAnswer.trim()
 
+                                val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 5 else 0
                                 attempts.add(ExamAttemptRecord(currentQ, userAns, correct))
                                 scope.launch {
                                     repository.recordQuestionAttempt(currentQ, correct)
+                                    if (speedCoins > 0) {
+                                        repository.addCoins(speedCoins)
+                                    }
                                     if (currentIndex + 1 < examQuestions.size) {
                                         currentIndex += 1
                                     } else {
@@ -225,6 +325,7 @@ fun ExamMarathonScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExamSummaryContent(
     attempts: List<ExamAttemptRecord>,
@@ -361,15 +462,17 @@ private fun ExamSummaryContent(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text("עניתם:", fontWeight = FontWeight.SemiBold)
                             if (isPureMathExpression(rec.userAnswer)) {
                                 LtrMathBox { Text(rec.userAnswer, color = PracticeOrange, fontWeight = FontWeight.Bold) }
                             } else {
                                 Text(rec.userAnswer, color = PracticeOrange, fontWeight = FontWeight.Bold)
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("תשובה נכונה:", fontWeight = FontWeight.SemiBold)
+                            Text("• תשובה נכונה:", fontWeight = FontWeight.SemiBold)
                             if (isPureMathExpression(rec.question.correctAnswer)) {
                                 LtrMathBox { Text(rec.question.correctAnswer, color = MasteryGreen, fontWeight = FontWeight.Bold) }
                             } else {

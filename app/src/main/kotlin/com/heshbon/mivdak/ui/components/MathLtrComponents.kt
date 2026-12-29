@@ -265,6 +265,7 @@ fun MathOptionButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         border = BorderStroke(if (isSelected || (isSubmitted && isCorrectOption)) 2.5.dp else 1.5.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = bgColor,
@@ -274,7 +275,7 @@ fun MathOptionButton(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 62.dp)
+            .defaultMinSize(minHeight = 58.dp)
     ) {
         if (fraction != null) {
             StackedFractionText(

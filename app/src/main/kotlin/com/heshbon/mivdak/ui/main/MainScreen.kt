@@ -59,9 +59,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextAlign
 import com.heshbon.mivdak.model.Kingdom
 import com.heshbon.mivdak.model.MasteryStatus
+import com.heshbon.mivdak.model.PlayerStats
+import com.heshbon.mivdak.model.ShopCatalog
 import com.heshbon.mivdak.model.TopicProgressSummary
+import com.heshbon.mivdak.ui.components.AvatarBadge
+import com.heshbon.mivdak.ui.components.AvatarPickerDialog
 import com.heshbon.mivdak.ui.components.LtrMathBox
 import com.heshbon.mivdak.ui.theme.EmeraldGreen
 import com.heshbon.mivdak.ui.theme.EmeraldGreenDark
@@ -84,14 +91,27 @@ fun MainScreen(
     onOpenStation: (String) -> Unit,
     onStartExamMarathon: (Int) -> Unit,
     onOpenParentsArea: () -> Unit,
+    onOpenShop: () -> Unit = {},
     viewModel: MainScreenViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showParentGate by remember { mutableStateOf(false) }
     var showExamDialog by remember { mutableStateOf(false) }
+    var showAvatarDialog by remember { mutableStateOf(false) }
 
     val filteredStations = remember(state.selectedKingdom, state.topicSummaries) {
         state.topicSummaries.filter { it.topic.kingdom == state.selectedKingdom }
+    }
+
+    val numbersMastered = remember(state.topicSummaries) {
+        state.topicSummaries.count {
+            it.topic.kingdom == Kingdom.CITY_OF_NUMBERS && it.masteryStatus == MasteryStatus.MASTERED
+        }
+    }
+    val shapesMastered = remember(state.topicSummaries) {
+        state.topicSummaries.count {
+            it.topic.kingdom == Kingdom.VALLEY_OF_SHAPES && it.masteryStatus == MasteryStatus.MASTERED
+        }
     }
 
     BoxWithConstraints(
@@ -111,10 +131,10 @@ fun MainScreen(
             // Hero Header Card
             item(span = { GridItemSpan(columns) }) {
                 AdventureHeaderCard(
-                    stars = state.playerStats.totalStars,
-                    coins = state.playerStats.totalCoins,
-                    streak = state.playerStats.currentStreak,
+                    playerStats = state.playerStats,
                     hasApiKey = state.hasApiKey,
+                    onAvatarClick = { showAvatarDialog = true },
+                    onShopClick = onOpenShop,
                     onParentsClick = { showParentGate = true }
                 )
             }
@@ -127,10 +147,12 @@ fun MainScreen(
                 )
             }
 
-            // Kingdom Tabs (1. עיר המספרים - 12 תחנות | 2. עמק הצורות - 5 תחנות)
+            // Two Continents Tabs (1. עיר המספרים - 12 תחנות | 2. עמק הצורות - 5 תחנות)
             item(span = { GridItemSpan(columns) }) {
                 KingdomSelectorRow(
                     selected = state.selectedKingdom,
+                    numbersMastered = numbersMastered,
+                    shapesMastered = shapesMastered,
                     onSelect = viewModel::selectKingdom
                 )
             }
@@ -143,6 +165,20 @@ fun MainScreen(
                 )
             }
         }
+    }
+
+    // First-time character selection or manual avatar change
+    if (state.playerStats.avatarId.isBlank() || showAvatarDialog) {
+        AvatarPickerDialog(
+            currentAvatarId = state.playerStats.avatarId,
+            accessoryId = state.playerStats.accessoryId,
+            isFirstTime = state.playerStats.avatarId.isBlank(),
+            onSelectAvatar = { chosenId ->
+                viewModel.selectAvatar(chosenId)
+                showAvatarDialog = false
+            },
+            onDismiss = { showAvatarDialog = false }
+        )
     }
 
     if (showParentGate) {
@@ -166,14 +202,22 @@ fun MainScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdventureHeaderCard(
-    stars: Int,
-    coins: Int,
-    streak: Int,
+    playerStats: PlayerStats,
     hasApiKey: Boolean,
+    onAvatarClick: () -> Unit,
+    onShopClick: () -> Unit,
     onParentsClick: () -> Unit
 ) {
+    val bgGradient = remember(playerStats.backgroundId) {
+        ShopCatalog.backgroundGradient(playerStats.backgroundId).map { Color(it) }
+    }
+    val avatarName = remember(playerStats.avatarId) {
+        ShopCatalog.avatars.firstOrNull { it.id == playerStats.avatarId }?.nameHebrew
+    }
+
     Card(
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
@@ -182,59 +226,62 @@ private fun AdventureHeaderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(RoyalBlueDark, RoyalBlue, Color(0xFF3B82F6))
-                    )
-                )
+                .background(Brush.linearGradient(bgGradient))
                 .padding(18.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Top Row: Avatar + Title
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AvatarBadge(
+                        avatarId = playerStats.avatarId,
+                        accessoryId = playerStats.accessoryId,
+                        sizeDp = 58.dp,
+                        onClick = onAvatarClick
+                    )
+
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "👑 המסע לאלוף כיתה ד'",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Text(
-                            text = "הכנה חווייתית למבחן מחצית א' בחשבון והנדסה",
+                            text = if (avatarName != null) {
+                                "המסע של $avatarName בשתי היבשות • חשבון והנדסה"
+                            } else {
+                                "הכנה חווייתית למבחן מחצית א' בחשבון והנדסה"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f)
+                            color = Color.White.copy(alpha = 0.92f)
                         )
-                    }
-
-                    FilledTonalButton(
-                        onClick = onParentsClick,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "אזור הורים",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("הורים ו-AI", fontWeight = FontWeight.Bold)
                     }
                 }
 
-                Row(
+                // Wrapping Reward Badges (prevents narrow vertical letter-stacking!)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RewardBadgePill(emoji = "⭐", label = "$stars כוכבים")
-                    RewardBadgePill(emoji = "🪙", label = "$coins מטבעות")
-                    if (streak > 0) {
-                        RewardBadgePill(emoji = "🔥", label = "רצף $streak")
+                    RewardBadgePill(emoji = "⭐", label = "${playerStats.totalStars} כוכבים")
+                    RewardBadgePill(
+                        emoji = "🪙",
+                        label = "${playerStats.totalCoins} מטבעות",
+                        onClick = onShopClick
+                    )
+                    if (playerStats.currentStreak >= 3) {
+                        RewardBadgePill(
+                            emoji = "🔥",
+                            label = "קומבו אש ${playerStats.currentStreak} (×2)",
+                            highlightBg = Color(0xFFEA580C).copy(alpha = 0.85f)
+                        )
+                    } else if (playerStats.currentStreak > 0) {
+                        RewardBadgePill(emoji = "🔥", label = "רצף ${playerStats.currentStreak}")
                     }
                     if (hasApiKey) {
                         Surface(
@@ -242,7 +289,7 @@ private fun AdventureHeaderCard(
                             shape = RoundedCornerShape(50)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -253,13 +300,64 @@ private fun AdventureHeaderCard(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    "AI פעיל",
+                                    text = "AI פעיל",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = PurpleMagic
+                                    color = PurpleMagic,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
+                    }
+                }
+
+                // Action Buttons Row: Shop + Avatar + Parents/AI
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onShopClick,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldAmber,
+                            contentColor = InkDark
+                        )
+                    ) {
+                        Text(
+                            text = "🛍️ חנות המסע והרמזים",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onParentsClick,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.20f),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "אזור הורים",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "הורים ו-AI",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -268,22 +366,30 @@ private fun AdventureHeaderCard(
 }
 
 @Composable
-private fun RewardBadgePill(emoji: String, label: String) {
+private fun RewardBadgePill(
+    emoji: String,
+    label: String,
+    highlightBg: Color? = null,
+    onClick: (() -> Unit)? = null
+) {
     Surface(
-        color = Color.White.copy(alpha = 0.22f),
-        shape = RoundedCornerShape(50)
+        color = highlightBg ?: Color.White.copy(alpha = 0.22f),
+        shape = RoundedCornerShape(50),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(text = emoji, fontSize = 16.sp)
+            Text(text = emoji, fontSize = 15.sp, maxLines = 1, softWrap = false)
             Text(
                 text = label,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -302,21 +408,20 @@ private fun ExamMarathonLauncherCard(
             .fillMaxWidth()
             .clickable(onClick = onLaunchClick)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(GoldAmber),
                     contentAlignment = Alignment.Center
@@ -325,10 +430,10 @@ private fun ExamMarathonLauncherCard(
                         imageVector = Icons.Default.EmojiEvents,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "מרתון מבחן – סימולציה מלאה!",
                         style = MaterialTheme.typography.titleLarge,
@@ -336,7 +441,7 @@ private fun ExamMarathonLauncherCard(
                     )
                     Text(
                         text = if (examsCompleted > 0) {
-                            "15–20 שאלות מעורבות מכל 17 התחנות • הושלמו $examsCompleted מבחנים"
+                            "15–20 שאלות מעורבות משתי היבשות • הושלמו $examsCompleted מבחנים"
                         } else {
                             "15–20 שאלות מעורבות מכל 17 התחנות עם סיכום ביצועים בסיום"
                         },
@@ -345,13 +450,21 @@ private fun ExamMarathonLauncherCard(
                     )
                 }
             }
+
             Button(
                 onClick = onLaunchClick,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("התחל מבחן", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "🚀 התחל מרתון מבחן",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
@@ -360,6 +473,8 @@ private fun ExamMarathonLauncherCard(
 @Composable
 private fun KingdomSelectorRow(
     selected: Kingdom,
+    numbersMastered: Int,
+    shapesMastered: Int,
     onSelect: (Kingdom) -> Unit
 ) {
     Row(
@@ -368,7 +483,8 @@ private fun KingdomSelectorRow(
     ) {
         KingdomTabCard(
             kingdom = Kingdom.CITY_OF_NUMBERS,
-            stationCountLabel = "12 תחנות חשבון",
+            continentLabel = "יבשת החשבון",
+            stationCountLabel = "12 תחנות • $numbersMastered/12 הושלמו",
             isSelected = selected == Kingdom.CITY_OF_NUMBERS,
             activeColor = RoyalBlue,
             lightColor = RoyalBlueLight,
@@ -377,7 +493,8 @@ private fun KingdomSelectorRow(
         )
         KingdomTabCard(
             kingdom = Kingdom.VALLEY_OF_SHAPES,
-            stationCountLabel = "5 תחנות הנדסה",
+            continentLabel = "יבשת ההנדסה",
+            stationCountLabel = "5 תחנות • $shapesMastered/5 הושלמו",
             isSelected = selected == Kingdom.VALLEY_OF_SHAPES,
             activeColor = EmeraldGreen,
             lightColor = EmeraldGreenLight,
@@ -390,6 +507,7 @@ private fun KingdomSelectorRow(
 @Composable
 private fun KingdomTabCard(
     kingdom: Kingdom,
+    continentLabel: String,
     stationCountLabel: String,
     isSelected: Boolean,
     activeColor: Color,
@@ -411,19 +529,31 @@ private fun KingdomTabCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(text = kingdom.badgeEmoji, fontSize = 28.sp)
+            Text(text = kingdom.badgeEmoji, fontSize = 26.sp)
             Text(
                 text = kingdom.titleHebrew,
-                style = MaterialTheme.typography.titleLarge,
-                color = if (isSelected) activeColor else InkDark
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isSelected) activeColor else InkDark,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+            Text(
+                text = continentLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = activeColor,
+                maxLines = 1
             )
             Text(
                 text = stationCountLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF475569)
+                fontSize = 11.sp,
+                color = Color(0xFF475569),
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
         }
     }
@@ -620,13 +750,35 @@ private fun ExamLengthDialog(
                         val isSel = selectedCount == count
                         OutlinedButton(
                             onClick = { selectedCount = count },
-                            border = BorderStroke(if (isSel) 2.5.dp else 1.dp, if (isSel) RoyalBlue else Color.Gray),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                            border = BorderStroke(
+                                if (isSel) 2.5.dp else 1.dp,
+                                if (isSel) RoyalBlue else Color(0xFF94A3B8)
+                            ),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = if (isSel) RoyalBlueLight else Color.White
                             ),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("$count שאלות", fontWeight = FontWeight.Bold, color = InkDark)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "$count",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) RoyalBlueDark else InkDark,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = "שאלות",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -634,12 +786,12 @@ private fun ExamLengthDialog(
         },
         confirmButton = {
             Button(onClick = { onStart(selectedCount) }) {
-                Text("צאו לדרך! 🚀")
+                Text("צאו לדרך! 🚀", maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("חזרה למפה")
+                Text("חזרה למפה", maxLines = 1, softWrap = false)
             }
         }
     )

@@ -90,8 +90,8 @@ fun ParentsScreen(
     val app = context.applicationContext as HeshbonApp
     val appVersion = remember(context) {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-        }.getOrDefault("1.0.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.1.0"
+        }.getOrDefault("1.1.0")
     }
     val repository = remember { app.repository }
     val playerStats by repository.playerStatsFlow.collectAsStateWithLifecycle()

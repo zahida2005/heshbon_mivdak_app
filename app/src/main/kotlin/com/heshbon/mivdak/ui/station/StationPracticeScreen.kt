@@ -58,9 +58,12 @@ import com.heshbon.mivdak.data.security.RewardOutcome
 import com.heshbon.mivdak.model.Difficulty
 import com.heshbon.mivdak.model.Kingdom
 import com.heshbon.mivdak.model.MathQuestion
+import com.heshbon.mivdak.model.ShopCatalog
 import com.heshbon.mivdak.model.TopicCatalog
+import com.heshbon.mivdak.ui.components.AvatarBadge
 import com.heshbon.mivdak.ui.components.LtrMathBox
 import com.heshbon.mivdak.ui.components.QuestionInteractiveBody
+import com.heshbon.mivdak.ui.components.QuestionTimerAndHintsBar
 import com.heshbon.mivdak.ui.components.isPureMathExpression
 import com.heshbon.mivdak.ui.theme.EmeraldGreen
 import com.heshbon.mivdak.ui.theme.EmeraldGreenDark
@@ -76,6 +79,7 @@ import com.heshbon.mivdak.ui.theme.RoyalBlueDark
 import com.heshbon.mivdak.ui.theme.RoyalBlueLight
 import com.heshbon.mivdak.ui.theme.WarmOrange
 import com.heshbon.mivdak.ui.theme.WarmOrangeLight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,6 +104,13 @@ fun StationPracticeScreen(
     var isSubmitted by remember { mutableStateOf(false) }
     var isAnswerCorrect by remember { mutableStateOf(false) }
     var lastReward by remember { mutableStateOf<RewardOutcome?>(null) }
+    var speedBonusAwarded by remember { mutableIntStateOf(0) }
+
+    // Timer & Hints per question
+    var secondsLeft by remember { mutableIntStateOf(30) }
+    var isTimerFrozen by remember { mutableStateOf(false) }
+    var eliminatedOptions by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hintNotice by remember { mutableStateOf<String?>(null) }
 
     var isGeneratingAi by remember { mutableStateOf(false) }
     var aiStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -112,9 +123,33 @@ fun StationPracticeScreen(
         selectedAnswer = null
         isSubmitted = false
         lastReward = null
+        speedBonusAwarded = 0
+        secondsLeft = 30
+        isTimerFrozen = false
+        eliminatedOptions = emptySet()
+        hintNotice = null
     }
 
     val currentQuestion = questionsQueue.getOrNull(currentIndex)
+
+    // Reset per-question timer & hints when question index changes
+    LaunchedEffect(currentIndex, currentQuestion?.id) {
+        secondsLeft = 30
+        isTimerFrozen = false
+        eliminatedOptions = emptySet()
+        hintNotice = null
+        speedBonusAwarded = 0
+    }
+
+    LaunchedEffect(currentIndex, currentQuestion?.id, isSubmitted, isTimerFrozen) {
+        while (!isSubmitted && !isTimerFrozen && secondsLeft > 0) {
+            delay(1_000L)
+            if (!isSubmitted && !isTimerFrozen && secondsLeft > 0) {
+                secondsLeft -= 1
+            }
+        }
+    }
+
     val isGeometry = topic.kingdom == Kingdom.VALLEY_OF_SHAPES
     val themeColor = if (isGeometry) EmeraldGreen else RoyalBlue
     val themeLight = if (isGeometry) EmeraldGreenLight else RoyalBlueLight
@@ -124,7 +159,7 @@ fun StationPracticeScreen(
             .fillMaxSize()
             .safeDrawingPadding()
     ) {
-        // Top Bar with Station Title & Live Rewards
+        // Top Bar with Station Title, Avatar & Live Rewards
         Surface(
             color = themeLight,
             shadowElevation = 2.dp,
@@ -133,7 +168,7 @@ fun StationPracticeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -148,27 +183,37 @@ fun StationPracticeScreen(
                             tint = InkDark
                         )
                     }
-                    Text(text = topic.iconEmoji, fontSize = 24.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                    AvatarBadge(
+                        avatarId = playerStats.avatarId,
+                        accessoryId = playerStats.accessoryId,
+                        sizeDp = 36.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "תחנה ${topic.stationNumber}: ${topic.titleHebrew}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = InkDark
+                            text = "${topic.iconEmoji} תחנה ${topic.stationNumber}: ${topic.titleHebrew}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            maxLines = 1
                         )
                         Text(
                             text = topic.kingdom.titleHebrew,
-                            fontSize = 12.sp,
-                            color = Color(0xFF475569)
+                            fontSize = 11.sp,
+                            color = Color(0xFF475569),
+                            maxLines = 1
                         )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("⭐ ${playerStats.totalStars}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text("🪙 ${playerStats.totalCoins}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("⭐${playerStats.totalStars}", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    Text("🪙${playerStats.totalCoins}", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     if (playerStats.currentStreak >= 2) {
-                        Text("🔥 ${playerStats.currentStreak}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = WarmOrange)
+                        Text("🔥${playerStats.currentStreak}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = WarmOrange, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -181,7 +226,7 @@ fun StationPracticeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Streak Combo Bonus Banner!
+            // Fire Combo Bonus Banner!
             if (playerStats.currentStreak >= 3) {
                 Surface(
                     color = GoldAmberLight,
@@ -190,7 +235,7 @@ fun StationPracticeScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "🔥 קומבו בונוס פעיל! רצף של ${playerStats.currentStreak} תשובות נכונות מעניק ×2 מטבעות!",
+                        text = "🔥 קומבו אש פעיל! רצף של ${playerStats.currentStreak} תשובות נכונות מעניק כפול נקודות (×2 כוכבים ומטבעות)!",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFB45309),
@@ -212,29 +257,26 @@ fun StationPracticeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PurpleMagic)
-                                Text(
-                                    text = "מחולל תרגילים חכם (Gemini AI)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PurpleMagic
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PurpleMagic)
+                            Text(
+                                text = "מחולל תרגילים חכם (Gemini AI)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PurpleMagic
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Difficulty.entries.forEach { diff ->
+                                FilterChip(
+                                    selected = aiGenDifficulty == diff,
+                                    onClick = { aiGenDifficulty = diff },
+                                    label = { Text(diff.labelHebrew, fontSize = 13.sp, maxLines = 1, softWrap = false) }
                                 )
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Difficulty.entries.forEach { diff ->
-                                    FilterChip(
-                                        selected = aiGenDifficulty == diff,
-                                        onClick = { aiGenDifficulty = diff },
-                                        label = { Text(diff.labelHebrew, fontSize = 13.sp) }
-                                    )
-                                }
                             }
                         }
 
@@ -293,22 +335,21 @@ fun StationPracticeScreen(
                 }
             }
 
-            // Difficulty Filter Row
-            Row(
+            // Difficulty Filter FlowRow (prevents squeezing on narrow phones)
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("סינון קושי:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 FilterChip(
                     selected = selectedDifficulty == null,
                     onClick = { selectedDifficulty = null },
-                    label = { Text("הכל") }
+                    label = { Text("כל הרמות", maxLines = 1, softWrap = false) }
                 )
                 Difficulty.entries.forEach { diff ->
                     FilterChip(
                         selected = selectedDifficulty == diff,
                         onClick = { selectedDifficulty = diff },
-                        label = { Text(diff.labelHebrew) }
+                        label = { Text(diff.labelHebrew, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -323,7 +364,7 @@ fun StationPracticeScreen(
                     CircularProgressIndicator(color = themeColor)
                 }
             } else {
-                // Question Header Card
+                // Question Card
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -335,58 +376,105 @@ fun StationPracticeScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = themeLight,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "שאלה ${currentIndex + 1} מתוך ${questionsQueue.size}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isGeometry) EmeraldGreenDark else RoyalBlueDark,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            if (currentQuestion.isReinforcementTwin) {
                                 Surface(
-                                    color = themeLight,
+                                    color = WarmOrangeLight,
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = "שאלה ${currentIndex + 1} מתוך ${questionsQueue.size}",
+                                        text = "💪 שאלת חיזוק לביטחון!",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isGeometry) EmeraldGreenDark else RoyalBlueDark,
+                                        color = WarmOrange,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
-                                if (currentQuestion.isReinforcementTwin) {
-                                    Surface(
-                                        color = WarmOrangeLight,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            text = "💪 שאלת חיזוק לביטחון!",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = WarmOrange,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                } else if (currentQuestion.isAiGenerated) {
-                                    Surface(
-                                        color = PurpleMagicLight,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            text = "✨ נוצר עם AI",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PurpleMagic,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
+                            } else if (currentQuestion.isAiGenerated) {
+                                Surface(
+                                    color = PurpleMagicLight,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "✨ נוצר עם AI",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PurpleMagic,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
                                 }
                             }
+                            Surface(
+                                color = Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "רמה: ${currentQuestion.difficulty.labelHebrew}",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF475569),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
 
-                            Text(
-                                text = "רמה: ${currentQuestion.difficulty.labelHebrew}",
-                                fontSize = 13.sp,
-                                color = Color(0xFF64748B),
-                                fontWeight = FontWeight.SemiBold
+                        // Speed-Bonus Timer & Consumable Hints Bar
+                        if (!isSubmitted) {
+                            val wrongCandidates = currentQuestion.options.filter { opt ->
+                                opt.trim() != currentQuestion.correctAnswer.trim() && opt !in eliminatedOptions
+                            }
+                            val canEliminate = currentQuestion.options.size >= 3 && wrongCandidates.isNotEmpty()
+
+                            QuestionTimerAndHintsBar(
+                                secondsLeft = secondsLeft,
+                                isFrozen = isTimerFrozen,
+                                freezeHintsCount = playerStats.freezeHints,
+                                eliminateHintsCount = playerStats.eliminateHints,
+                                canEliminateOption = canEliminate,
+                                onUseFreeze = {
+                                    if (repository.consumeHint(ShopCatalog.HINT_FREEZE)) {
+                                        isTimerFrozen = true
+                                        hintNotice = "❄️ שעון העצר הוקפא! בונוס המהירות (+5 🪙) שמור לכם!"
+                                    } else {
+                                        hintNotice = "אין רמזי 'שעון עצר קפוא' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
+                                    }
+                                },
+                                onUseEliminate = {
+                                    if (wrongCandidates.isEmpty()) {
+                                        hintNotice = "לא נותרו תשובות שגויות למחיקה בשאלה זו."
+                                    } else if (repository.consumeHint(ShopCatalog.HINT_ELIMINATE)) {
+                                        val picked = wrongCandidates.random()
+                                        eliminatedOptions = eliminatedOptions + picked
+                                        hintNotice = null
+                                    } else {
+                                        hintNotice = "אין רמזי 'מחיקת תשובה שגויה' במלאי – קנו בחנות המסע תמורת מטבעות 🪙!"
+                                    }
+                                },
+                                hintNotice = hintNotice
                             )
                         }
 
@@ -400,6 +488,7 @@ fun StationPracticeScreen(
                             question = currentQuestion,
                             isSubmitted = isSubmitted,
                             selectedAnswer = selectedAnswer,
+                            eliminatedOptions = eliminatedOptions,
                             onSubmitAnswer = { userAns ->
                                 if (!isSubmitted) {
                                     selectedAnswer = userAns
@@ -410,8 +499,14 @@ fun StationPracticeScreen(
                                     isAnswerCorrect = correct
                                     isSubmitted = true
 
+                                    val speedCoins = if (correct && (isTimerFrozen || secondsLeft > 0)) 5 else 0
+                                    speedBonusAwarded = speedCoins
+
                                     scope.launch {
                                         val reward = repository.recordQuestionAttempt(currentQuestion, correct)
+                                        if (speedCoins > 0) {
+                                            repository.addCoins(speedCoins)
+                                        }
                                         lastReward = reward
                                         if (!correct) {
                                             // Immediately queue a similar twin question right after this one!
@@ -433,6 +528,7 @@ fun StationPracticeScreen(
                         userAnswer = selectedAnswer.orEmpty(),
                         isCorrect = isAnswerCorrect,
                         reward = lastReward,
+                        speedBonusCoins = speedBonusAwarded,
                         onNextQuestion = {
                             if (currentIndex + 1 < questionsQueue.size) {
                                 currentIndex += 1
@@ -442,6 +538,7 @@ fun StationPracticeScreen(
                             selectedAnswer = null
                             isSubmitted = false
                             lastReward = null
+                            speedBonusAwarded = 0
                         }
                     )
                 }
@@ -452,12 +549,14 @@ fun StationPracticeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FeedbackAndExplanationCard(
     question: MathQuestion,
     userAnswer: String,
     isCorrect: Boolean,
     reward: RewardOutcome?,
+    speedBonusCoins: Int,
     onNextQuestion: () -> Unit
 ) {
     val bgColor = if (isCorrect) Color(0xFFECFDF5) else WarmOrangeLight.copy(alpha = 0.7f)
@@ -474,11 +573,13 @@ private fun FeedbackAndExplanationCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (isCorrect) {
+                val totalCoins = (reward?.coinsAdded ?: 10) + speedBonusCoins
+                val speedSuffix = if (speedBonusCoins > 0) " כולל בונוס מהירות!" else ""
                 Text(
                     text = if (reward?.comboActivated == true) {
-                        "🌟 פנטסטי! קומבו בונוס! (+${reward.starsAdded} ⭐  +${reward.coinsAdded} 🪙)"
+                        "🔥 קומבו אש! כפול נקודות! (+${reward.starsAdded} ⭐  +$totalCoins 🪙$speedSuffix)"
                     } else {
-                        "🎉 כל הכבוד! תשובה מדויקת! (+${reward?.starsAdded ?: 1} ⭐  +${reward?.coinsAdded ?: 10} 🪙)"
+                        "🎉 כל הכבוד! תשובה מדויקת! (+${reward?.starsAdded ?: 1} ⭐  +$totalCoins 🪙$speedSuffix)"
                     },
                     style = MaterialTheme.typography.titleLarge,
                     color = MasteryGreen
@@ -490,9 +591,9 @@ private fun FeedbackAndExplanationCard(
                     style = MaterialTheme.typography.titleLarge,
                     color = Color(0xFFB45309)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text("סימנתם:", fontWeight = FontWeight.SemiBold)
                     if (isPureMathExpression(userAnswer)) {

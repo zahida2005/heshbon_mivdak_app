@@ -185,6 +185,12 @@ class HeshbonRepository(
         return SeedQuestionCatalog.generateSimilarReinforcement(failed, topicPool)
     }
 
+    fun setAvatar(avatarId: String) = keyAndStatsStore.setAvatar(avatarId)
+    fun addCoins(coins: Int) = keyAndStatsStore.addCoins(coins)
+    fun purchaseItem(itemId: String): Boolean = keyAndStatsStore.purchaseItem(itemId)
+    fun equipItem(itemId: String) = keyAndStatsStore.equipItem(itemId)
+    fun consumeHint(hintId: String): Boolean = keyAndStatsStore.consumeHint(hintId)
+
     fun getSavedApiKey(): String = keyAndStatsStore.getApiKey()
 
     fun saveApiKey(apiKey: String) {

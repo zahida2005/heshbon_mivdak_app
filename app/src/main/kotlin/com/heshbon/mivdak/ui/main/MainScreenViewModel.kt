@@ -55,4 +55,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun selectKingdom(kingdom: Kingdom) {
         selectedKingdomFlow.value = kingdom
     }
+
+    fun selectAvatar(avatarId: String) {
+        repository.setAvatar(avatarId)
+    }
 }

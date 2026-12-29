@@ -14,3 +14,6 @@ data class ExamMarathonRoute(val questionCount: Int = 18) : NavKey
 
 @Serializable
 data object ParentsRoute : NavKey
+
+@Serializable
+data object ShopRoute : NavKey

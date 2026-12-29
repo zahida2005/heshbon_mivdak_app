@@ -7,6 +7,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.heshbon.mivdak.ui.exam.ExamMarathonScreen
 import com.heshbon.mivdak.ui.main.MainScreen
 import com.heshbon.mivdak.ui.parents.ParentsScreen
+import com.heshbon.mivdak.ui.shop.ShopScreen
 import com.heshbon.mivdak.ui.station.StationPracticeScreen
 
 @Composable
@@ -25,7 +26,8 @@ fun MainNavigation() {
                 MainScreen(
                     onOpenStation = { topicId -> backStack.add(StationRoute(topicId)) },
                     onStartExamMarathon = { count -> backStack.add(ExamMarathonRoute(count)) },
-                    onOpenParentsArea = { backStack.add(ParentsRoute) }
+                    onOpenParentsArea = { backStack.add(ParentsRoute) },
+                    onOpenShop = { backStack.add(ShopRoute) }
                 )
             }
             entry<StationRoute> { route ->
@@ -51,6 +53,11 @@ fun MainNavigation() {
                         backStack.removeLastOrNull()
                         backStack.add(StationRoute(topicId))
                     }
+                )
+            }
+            entry<ShopRoute> {
+                ShopScreen(
+                    onBackToMap = { backStack.removeLastOrNull() }
                 )
             }
         }

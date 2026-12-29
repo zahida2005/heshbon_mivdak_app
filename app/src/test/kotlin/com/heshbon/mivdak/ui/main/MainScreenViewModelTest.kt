@@ -216,6 +216,46 @@ class MainScreenViewModelTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun avatarShopFireComboAndHintsWorkEndToEnd() = runTest {
+        val dao = FakeInMemoryDao()
+        val store = FakeKeyAndStatsStore()
+        val repo = HeshbonRepository(dao, store, GeminiApiClient())
+        repo.ensureSeedDataLoaded()
+
+        // Choose avatar
+        repo.setAvatar("fox")
+        assertEquals("fox", repo.playerStatsFlow.value.avatarId)
+
+        // Solve 3 questions in a row -> activates Fire Combo (2x stars and 2x coins)
+        val q = repo.getQuestionsForStation(TopicCatalog.ARITH_1_DIGIT_VALUE).first()
+        val r1 = repo.recordQuestionAttempt(q, true)
+        val r2 = repo.recordQuestionAttempt(q, true)
+        val r3 = repo.recordQuestionAttempt(q, true)
+        assertEquals(false, r1.comboActivated)
+        assertEquals(false, r2.comboActivated)
+        assertEquals(true, r3.comboActivated)
+        assertEquals(q.difficulty.starsReward * 2, r3.starsAdded)
+        assertEquals(q.difficulty.coinsReward * 2, r3.coinsAdded)
+
+        // Add coins and purchase accessory, background, and hints
+        repo.addCoins(250)
+        assertEquals(true, repo.purchaseItem("acc_crown"))
+        assertEquals("acc_crown", repo.playerStatsFlow.value.accessoryId)
+
+        assertEquals(true, repo.purchaseItem("bg_space"))
+        assertEquals("bg_space", repo.playerStatsFlow.value.backgroundId)
+
+        assertEquals(true, repo.purchaseItem(com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE))
+        assertEquals(true, repo.purchaseItem(com.heshbon.mivdak.model.ShopCatalog.HINT_ELIMINATE))
+        assertEquals(1, repo.playerStatsFlow.value.freezeHints)
+        assertEquals(1, repo.playerStatsFlow.value.eliminateHints)
+
+        assertEquals(true, repo.consumeHint(com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE))
+        assertEquals(0, repo.playerStatsFlow.value.freezeHints)
+        assertEquals(false, repo.consumeHint(com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE))
+    }
 }
 
 private class FakeInMemoryDao : HeshbonDao {
@@ -298,14 +338,16 @@ private class FakeKeyAndStatsStore : ApiKeyAndStatsStore {
         }
         val streak = cur.currentStreak + 1
         val combo = streak >= 3
-        val coins = baseCoins * if (combo) 2 else 1
+        val mult = if (combo) 2 else 1
+        val stars = (baseStars + if (streak % 5 == 0) 1 else 0) * mult
+        val coins = baseCoins * mult
         _stats.value = cur.copy(
-            totalStars = cur.totalStars + baseStars,
+            totalStars = cur.totalStars + stars,
             totalCoins = cur.totalCoins + coins,
             currentStreak = streak,
             bestStreak = maxOf(cur.bestStreak, streak)
         )
-        return RewardOutcome(baseStars, coins, streak, combo)
+        return RewardOutcome(stars, coins, streak, combo)
     }
 
     override fun recordExamCompleted(bonusStars: Int, bonusCoins: Int) {
@@ -318,6 +360,56 @@ private class FakeKeyAndStatsStore : ApiKeyAndStatsStore {
     }
 
     override fun resetStats() {
-        _stats.value = PlayerStats()
+        _stats.value = PlayerStats(avatarId = _stats.value.avatarId)
+    }
+
+    override fun setAvatar(avatarId: String) {
+        _stats.value = _stats.value.copy(avatarId = avatarId)
+    }
+
+    override fun addCoins(coins: Int) {
+        _stats.value = _stats.value.copy(totalCoins = _stats.value.totalCoins + coins)
+    }
+
+    override fun purchaseItem(itemId: String): Boolean {
+        val item = com.heshbon.mivdak.model.ShopCatalog.findItem(itemId) ?: return false
+        val cur = _stats.value
+        if (cur.totalCoins < item.price) return false
+        val isHint = item.category == com.heshbon.mivdak.model.ShopCategory.HINT
+        if (!isHint && itemId in cur.ownedItems) return false
+        var next = cur.copy(totalCoins = cur.totalCoins - item.price)
+        next = when (itemId) {
+            com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE -> next.copy(freezeHints = next.freezeHints + 1)
+            com.heshbon.mivdak.model.ShopCatalog.HINT_ELIMINATE -> next.copy(eliminateHints = next.eliminateHints + 1)
+            else -> next.copy(ownedItems = next.ownedItems + itemId)
+        }
+        _stats.value = next
+        if (!isHint) equipItem(itemId)
+        return true
+    }
+
+    override fun equipItem(itemId: String) {
+        val item = com.heshbon.mivdak.model.ShopCatalog.findItem(itemId) ?: return
+        val cur = _stats.value
+        when (item.category) {
+            com.heshbon.mivdak.model.ShopCategory.ACCESSORY ->
+                _stats.value = cur.copy(accessoryId = if (cur.accessoryId == itemId) "" else itemId)
+            com.heshbon.mivdak.model.ShopCategory.BACKGROUND ->
+                _stats.value = cur.copy(backgroundId = itemId)
+            com.heshbon.mivdak.model.ShopCategory.HINT -> Unit
+        }
+    }
+
+    override fun consumeHint(hintId: String): Boolean {
+        val cur = _stats.value
+        return when (hintId) {
+            com.heshbon.mivdak.model.ShopCatalog.HINT_FREEZE -> if (cur.freezeHints > 0) {
+                _stats.value = cur.copy(freezeHints = cur.freezeHints - 1); true
+            } else false
+            com.heshbon.mivdak.model.ShopCatalog.HINT_ELIMINATE -> if (cur.eliminateHints > 0) {
+                _stats.value = cur.copy(eliminateHints = cur.eliminateHints - 1); true
+            } else false
+            else -> false
+        }
     }
 }
