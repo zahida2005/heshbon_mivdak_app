@@ -83,10 +83,12 @@ class SecurePreferencesStore(context: Context) : ApiKeyAndStatsStore {
     }
 
     override fun getApiKey(): String =
-        encryptedPrefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
+        com.heshbon.mivdak.data.gemini.GeminiApiClient.sanitizeApiKey(
+            encryptedPrefs.getString(KEY_GEMINI_API_KEY, "").orEmpty()
+        )
 
     override fun saveApiKey(apiKey: String, markVerified: Boolean) {
-        val trimmed = apiKey.trim()
+        val trimmed = com.heshbon.mivdak.data.gemini.GeminiApiClient.sanitizeApiKey(apiKey)
         encryptedPrefs.edit()
             .putString(KEY_GEMINI_API_KEY, trimmed)
             .putBoolean(KEY_API_VERIFIED, markVerified && trimmed.isNotBlank())
@@ -103,7 +105,8 @@ class SecurePreferencesStore(context: Context) : ApiKeyAndStatsStore {
         getApiKey().isNotBlank() && encryptedPrefs.getBoolean(KEY_API_VERIFIED, false)
 
     override fun getSelectedModel(): String =
-        encryptedPrefs.getString(KEY_GEMINI_MODEL, DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL
+        encryptedPrefs.getString(KEY_GEMINI_MODEL, com.heshbon.mivdak.data.gemini.GeminiApiClient.DEFAULT_MODEL)
+            ?: com.heshbon.mivdak.data.gemini.GeminiApiClient.DEFAULT_MODEL
 
     override fun setSelectedModel(model: String) {
         encryptedPrefs.edit().putString(KEY_GEMINI_MODEL, model).apply()

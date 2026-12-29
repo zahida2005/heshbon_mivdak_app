@@ -6,6 +6,8 @@ import com.heshbon.mivdak.model.InteractionType
 import com.heshbon.mivdak.model.MathQuestion
 import com.heshbon.mivdak.model.StationTopic
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.UUID
@@ -24,6 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,8 +38,10 @@ sealed class GeminiResult<out T> {
 }
 
 /**
- * Direct client for the Google Gemini Interactions REST API (`/v1beta/interactions`)
- * using `gemini-helium` (replaces deprecated `gemini-2.5-*` models) and strict Structured JSON Output.
+ * Direct client for the stable Google Gemini Interactions REST API (`/v1/interactions`)
+ * supporting both `AIza...` and `AQ....` API keys, strict Structured JSON Output,
+ * low-latency `minimal` thinking, invisible-character key sanitization, IPv4-first DNS,
+ * and automatic model failover (`gemini-helium` <-> `gemini-3.5-flash-lite`) on 503/timeout spikes.
  */
 class GeminiApiClient(
     private val httpClient: OkHttpClient = defaultHttpClient(),
@@ -66,9 +71,9 @@ class GeminiApiClient(
         apiKey: String,
         model: String = DEFAULT_MODEL
     ): GeminiResult<String> = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim()
+        val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) {
-            return@withContext GeminiResult.Error("נא להזין מפתח API תחילה.")
+            return@withContext GeminiResult.Error("נא להזין מפתח API תקין תחילה.")
         }
 
         val pingSchema = buildJsonObject {
@@ -83,23 +88,43 @@ class GeminiApiClient(
             }
         }
 
-        val payload = buildJsonObject {
-            put("model", model)
-            put("store", false)
-            put("input", "החזר JSON קצר לבדיקת חיבור תקין בעברית לאפליקציית מתמטיקה לכיתה ד'.")
-            putJsonObject("response_format") {
-                put("type", "text")
-                put("mime_type", "application/json")
-                put("schema", pingSchema)
+        val candidateModels = buildFallbackModelChain(model)
+        var lastError: GeminiResult.Error? = null
+
+        for (candidateModel in candidateModels) {
+            val payload = buildJsonObject {
+                put("model", candidateModel)
+                put("store", false)
+                put("input", "החזר JSON קצר לבדיקת חיבור תקין בעברית לאפליקציית מתמטיקה לכיתה ד'.")
+                putJsonObject("generation_config") {
+                    put("thinking_level", thinkingLevelFor(candidateModel))
+                }
+                putJsonObject("response_format") {
+                    put("type", "text")
+                    put("mime_type", "application/json")
+                    put("schema", pingSchema)
+                }
+            }
+
+            val res = executeRequest(cleanKey, payload) { outputText ->
+                val obj = json.parseToJsonElement(cleanJsonFence(outputText)).jsonObject
+                val greeting = obj["greeting_hebrew"]?.jsonPrimitive?.content
+                    ?: "החיבור ל-Gemini תקין ומוכן ליצירת שאלות!"
+                GeminiResult.Success(greeting)
+            }
+
+            when (res) {
+                is GeminiResult.Success -> return@withContext res
+                is GeminiResult.Error -> {
+                    lastError = res
+                    if (!shouldTryFallbackModel(res.httpCode)) {
+                        return@withContext res
+                    }
+                }
             }
         }
 
-        executeRequest(cleanKey, payload) { outputText ->
-            val obj = json.parseToJsonElement(cleanJsonFence(outputText)).jsonObject
-            val greeting = obj["greeting_hebrew"]?.jsonPrimitive?.content
-                ?: "החיבור ל-Gemini תקין ומוכן ליצירת שאלות!"
-            GeminiResult.Success(greeting)
-        }
+        lastError ?: GeminiResult.Error("בדיקת החיבור נכשלה. נסו שוב בעוד רגע.")
     }
 
     suspend fun generateQuestionsForTopic(
@@ -109,7 +134,7 @@ class GeminiApiClient(
         count: Int = 4,
         model: String = DEFAULT_MODEL
     ): GeminiResult<List<MathQuestion>> = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim()
+        val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) {
             return@withContext GeminiResult.Error("לא הוגדר מפתח API. ממשיכים עם בנק השאלות המובנה.")
         }
@@ -136,49 +161,83 @@ class GeminiApiClient(
             הקפד שכל השאלות יהיו שונות זו מזו ומתאימות לתלמידי כיתה ד'.
         """.trimIndent()
 
-        val payload = buildJsonObject {
-            put("model", model)
-            put("store", false)
-            put("system_instruction", systemPrompt)
-            put("input", userPrompt)
-            putJsonObject("generation_config") {
-                put("temperature", 0.7)
+        val candidateModels = buildFallbackModelChain(model)
+        var lastError: GeminiResult.Error? = null
+
+        for (candidateModel in candidateModels) {
+            val payload = buildJsonObject {
+                put("model", candidateModel)
+                put("store", false)
+                put("system_instruction", systemPrompt)
+                put("input", userPrompt)
+                putJsonObject("generation_config") {
+                    put("thinking_level", thinkingLevelFor(candidateModel))
+                }
+                putJsonObject("response_format") {
+                    put("type", "text")
+                    put("mime_type", "application/json")
+                    put("schema", buildQuestionsJsonSchema())
+                }
             }
-            putJsonObject("response_format") {
-                put("type", "text")
-                put("mime_type", "application/json")
-                put("schema", buildQuestionsJsonSchema())
+
+            val res = executeRequest(cleanKey, payload) { outputText ->
+                val cleaned = cleanJsonFence(outputText)
+                val batch = json.decodeFromString<GeminiGeneratedBatchDto>(cleaned)
+                val mapped = batch.questions.mapNotNull { dto ->
+                    if (dto.questionText.isBlank() || dto.correctAnswer.isBlank()) {
+                        null
+                    } else {
+                        val normalizedOptions = ensureCorrectOptionIncluded(dto.options, dto.correctAnswer)
+                        MathQuestion(
+                            id = "ai_${topic.id}_${UUID.randomUUID().toString().take(8)}",
+                            topicId = topic.id,
+                            questionText = dto.questionText.trim(),
+                            equationLtr = dto.equationLtr.trim(),
+                            options = normalizedOptions,
+                            correctAnswer = dto.correctAnswer.trim(),
+                            explanationHebrew = dto.explanationHebrew.trim(),
+                            difficulty = difficulty,
+                            interactionType = InteractionType.MULTIPLE_CHOICE,
+                            isAiGenerated = true
+                        )
+                    }
+                }
+                if (mapped.isEmpty()) {
+                    GeminiResult.Error("לא התקבלו שאלות תקינות מ-Gemini. ממשיכים עם בנק השאלות המקומי.")
+                } else {
+                    GeminiResult.Success(mapped)
+                }
+            }
+
+            when (res) {
+                is GeminiResult.Success -> return@withContext res
+                is GeminiResult.Error -> {
+                    lastError = res
+                    if (!shouldTryFallbackModel(res.httpCode)) {
+                        return@withContext res
+                    }
+                }
             }
         }
 
-        executeRequest(cleanKey, payload) { outputText ->
-            val cleaned = cleanJsonFence(outputText)
-            val batch = json.decodeFromString<GeminiGeneratedBatchDto>(cleaned)
-            val mapped = batch.questions.mapNotNull { dto ->
-                if (dto.questionText.isBlank() || dto.correctAnswer.isBlank()) {
-                    null
-                } else {
-                    val normalizedOptions = ensureCorrectOptionIncluded(dto.options, dto.correctAnswer)
-                    MathQuestion(
-                        id = "ai_${topic.id}_${UUID.randomUUID().toString().take(8)}",
-                        topicId = topic.id,
-                        questionText = dto.questionText.trim(),
-                        equationLtr = dto.equationLtr.trim(),
-                        options = normalizedOptions,
-                        correctAnswer = dto.correctAnswer.trim(),
-                        explanationHebrew = dto.explanationHebrew.trim(),
-                        difficulty = difficulty,
-                        interactionType = InteractionType.MULTIPLE_CHOICE,
-                        isAiGenerated = true
-                    )
-                }
-            }
-            if (mapped.isEmpty()) {
-                GeminiResult.Error("לא התקבלו שאלות תקינות מ-Gemini. ממשיכים עם בנק השאלות המקומי.")
-            } else {
-                GeminiResult.Success(mapped)
-            }
+        lastError ?: GeminiResult.Error("יצירת השאלות התעכבה. ממשיכים לתרגל מבנק השאלות המובנה!")
+    }
+
+    private fun buildFallbackModelChain(primaryModel: String): List<String> {
+        val cleanPrimary = primaryModel.trim().ifBlank { DEFAULT_MODEL }
+        return listOf(cleanPrimary, FAST_LITE_MODEL, DEFAULT_MODEL).distinct()
+    }
+
+    private fun thinkingLevelFor(model: String): String {
+        return when {
+            model.startsWith("gemini-4-") -> "low"
+            else -> "minimal"
         }
+    }
+
+    private fun shouldTryFallbackModel(httpCode: Int?): Boolean {
+        // Retry with fallback model on timeout (null), 404 (model unavailable), 429 (per-model quota), or 5xx (503 high demand)
+        return httpCode == null || httpCode == 404 || httpCode == 429 || httpCode in 500..599
     }
 
     private fun <T> executeRequest(
@@ -186,33 +245,35 @@ class GeminiApiClient(
         payload: JsonObject,
         parser: (String) -> GeminiResult<T>
     ): GeminiResult<T> {
-        val requestBody = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
-        val request = Request.Builder()
-            .url(endpointUrl)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Content-Type", "application/json")
-            .addHeader("Api-Revision", API_REVISION)
-            .post(requestBody)
-            .build()
-
         return try {
+            val requestBody = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
+            val request = Request.Builder()
+                .url(endpointUrl)
+                .addHeader("x-goog-api-key", apiKey)
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Api-Revision", API_REVISION)
+                .post(requestBody)
+                .build()
+
             httpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return mapHttpError(response.code)
+                    return mapHttpError(response.code, rawBody)
                 }
                 val outputText = extractOutputTextFromInteraction(rawBody)
                     ?: return GeminiResult.Error("תשובת ה-AI הייתה ריקה. חוזרים לבנק השאלות המובנה.")
                 parser(outputText)
             }
+        } catch (_: IllegalArgumentException) {
+            GeminiResult.Error("מפתח ה-API מכיל תווים לא חוקיים. אנא הדביקו מחדש את המפתח ללא רווחים.", 400)
         } catch (_: UnknownHostException) {
-            GeminiResult.Error("אין חיבור לאינטרנט כרגע. ממשיכים לתרגל מבנק השאלות המובנה!")
+            GeminiResult.Error("אין חיבור לאינטרנט כרגע. ממשיכים לתרגל מבנק השאלות המובנה!", -1)
         } catch (_: SocketTimeoutException) {
-            GeminiResult.Error("החיבור ל-Gemini התעכב מדי. ממשיכים אוטומטית מבנק השאלות המובנה!")
+            GeminiResult.Error("החיבור ל-Gemini התעכב מדי. ממשיכים אוטומטית מבנק השאלות המובנה!", null)
         } catch (_: IOException) {
-            GeminiResult.Error("שגיאת תקשורת ברשת. ממשיכים לתרגל מבנק השאלות המובנה!")
+            GeminiResult.Error("שגיאת תקשורת ברשת. ממשיכים לתרגל מבנק השאלות המובנה!", null)
         } catch (_: Exception) {
-            GeminiResult.Error("לא ניתן היה לפענח את תשובת ה-AI. ממשיכים עם בנק השאלות המקומי!")
+            GeminiResult.Error("לא ניתן היה לפענח את תשובת ה-AI. ממשיכים עם בנק השאלות המקומי!", null)
         }
     }
 
@@ -266,9 +327,29 @@ class GeminiApiClient(
             .trim()
     }
 
-    private fun mapHttpError(code: Int): GeminiResult.Error {
+    private fun extractServerErrorSummary(rawBody: String): String? {
+        if (rawBody.isBlank()) return null
+        return runCatching {
+            val parsed = json.parseToJsonElement(rawBody)
+            val errObj = when (parsed) {
+                is JsonArray -> parsed.firstOrNull()?.jsonObject?.get("error")?.jsonObject
+                is JsonObject -> parsed["error"]?.jsonObject
+                else -> null
+            }
+            errObj?.get("message")?.jsonPrimitive?.content?.take(120)
+        }.getOrNull()
+    }
+
+    private fun mapHttpError(code: Int, rawBody: String = ""): GeminiResult.Error {
+        val detail = extractServerErrorSummary(rawBody)
         val message = when (code) {
-            400, 401, 403 -> "מפתח ה-API אינו תקין או שאין לו הרשאה (שגיאה $code). בדקו את המפתח בהגדרות הורים."
+            401, 403 -> "מפתח ה-API אינו תקין או שאין לו הרשאה לשירות Gemini (שגיאה $code). בדקו את המפתח בהגדרות הורים."
+            400 -> if (detail != null && detail.contains("API key", ignoreCase = true)) {
+                "מפתח ה-API שהוזן אינו תקין (שגיאה 400). אנא ודאו שהעתקתם את כל המפתח במלואו."
+            } else {
+                "בקשת ה-API נדחתה (שגיאה 400${if (detail != null) ": $detail" else ""})."
+            }
+            404 -> "המודל המבוקש אינו זמין עבור מפתח זה (שגיאה 404). נסו לבחור מודל אחר בהגדרות."
             429 -> "הגעתם למכסת השימוש של מפתח ה-API (Quota 429). ממשיכים אוטומטית עם השאלות השמורות במכשיר!"
             in 500..599 -> "שרתי Gemini עמוסים כרגע ($code). ממשיכים לתרגל מבנק השאלות המובנה!"
             else -> "קריאת ה-AI נכשלה (קוד $code). ממשיכים לתרגל מבנק השאלות המובנה!"
@@ -328,16 +409,34 @@ class GeminiApiClient(
 
     companion object {
         const val DEFAULT_MODEL = "gemini-helium"
+        const val HELIUM_MODEL = "gemini-helium"
         const val FAST_LITE_MODEL = "gemini-3.5-flash-lite"
         const val DEFAULT_INTERACTIONS_ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/interactions"
+            "https://generativelanguage.googleapis.com/v1/interactions"
         const val API_REVISION = "2026-05-20"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
+        /**
+         * Strips spaces, line breaks, and invisible Unicode bidi/zero-width marks (e.g. LRM/RLM
+         * added when copying keys from WhatsApp/Telegram in Hebrew RTL chats).
+         */
+        fun sanitizeApiKey(raw: String): String {
+            return raw.filter { ch -> ch.code in 0x21..0x7E }
+        }
+
+        private val ipv4PreferredDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val all = Dns.SYSTEM.lookup(hostname)
+                val (v4, v6) = all.partition { it is Inet4Address }
+                return v4 + v6
+            }
+        }
+
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .dns(ipv4PreferredDns)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .build()
     }
 }

@@ -81,6 +81,7 @@ import com.heshbon.mivdak.ui.theme.RoyalBlueDark
 import com.heshbon.mivdak.ui.theme.RoyalBlueLight
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ParentsScreen(
     onBackToMap: () -> Unit,
@@ -90,8 +91,8 @@ fun ParentsScreen(
     val app = context.applicationContext as HeshbonApp
     val appVersion = remember(context) {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.2.0"
-        }.getOrDefault("1.2.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.2.1"
+        }.getOrDefault("1.2.1")
     }
     val repository = remember { app.repository }
     val playerStats by repository.playerStatsFlow.collectAsStateWithLifecycle()
@@ -298,11 +299,11 @@ fun ParentsScreen(
                                 OutlinedTextField(
                                     value = apiKeyInput,
                                     onValueChange = {
-                                        apiKeyInput = it
+                                        apiKeyInput = GeminiApiClient.sanitizeApiKey(it)
                                         connectionFeedback = null
                                     },
-                                    label = { Text("Google AI Studio API Key") },
-                                    placeholder = { Text("AIzaSy...") },
+                                    label = { Text("Google Gemini API Key") },
+                                    placeholder = { Text("AIzaSy... / AQ....") },
                                     singleLine = true,
                                     visualTransformation = if (showKeyPlaintext) {
                                         VisualTransformation.None
@@ -326,15 +327,18 @@ fun ParentsScreen(
                             }
 
                             Text(
-                                text = "מודל Gemini פעיל (שימו לב: gemini-helium הוא הדגם המומלץ והמעודכן המחליף את סדרת 2.5 הישנה):",
+                                text = "מודל Gemini פעיל (כולל גיבוי אוטומטי בין המודלים בזמן עומס):",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(
-                                    GeminiApiClient.DEFAULT_MODEL to "gemini-helium (מומלץ)",
-                                    GeminiApiClient.FAST_LITE_MODEL to "gemini-3.5-flash-lite"
+                                    GeminiApiClient.FAST_LITE_MODEL to "gemini-3.5-flash-lite (מהיר ומומלץ)",
+                                    GeminiApiClient.HELIUM_MODEL to "gemini-helium"
                                 ).forEach { (modelId, label) ->
                                     FilterChip(
                                         selected = selectedModel == modelId,

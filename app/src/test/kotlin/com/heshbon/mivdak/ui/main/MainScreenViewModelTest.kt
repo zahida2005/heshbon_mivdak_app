@@ -132,7 +132,42 @@ class MainScreenViewModelTest {
             assertEquals("2026-05-20", recorded.getHeader("Api-Revision"))
             val bodyStr = recorded.body.readUtf8()
             assertTrue(bodyStr.contains("\"model\":\"gemini-helium\""))
+            assertTrue(bodyStr.contains("\"thinking_level\":\"minimal\""))
             assertTrue(bodyStr.contains("\"mime_type\":\"application/json\""))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `gemini api client sanitizes invisible rtl marks and fails over on 503 high demand`() = runTest {
+        // Verify WhatsApp/RTL bidi marks and spaces are stripped cleanly
+        val dirtyKey = "\u200F\u200EAQ.Ab8TestKey-123_xyz \n\u200B"
+        assertEquals("AQ.Ab8TestKey-123_xyz", GeminiApiClient.sanitizeApiKey(dirtyKey))
+
+        val server = MockWebServer()
+        server.start()
+        try {
+            // Primary model returns 503 high demand; fallback model (gemini-3.5-flash-lite) succeeds!
+            server.enqueue(
+                MockResponse().setResponseCode(503)
+                    .setBody("""{"error":{"message":"currently experiencing high demand","code":"service_unavailable"}}""")
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"{\"status\":\"ok\",\"greeting_hebrew\":\"החיבור תקין!\"}"}]}]}""")
+            )
+
+            val client = GeminiApiClient(endpointUrl = server.url("/v1/interactions").toString())
+            val res = client.testConnection(dirtyKey)
+            assertTrue(res is GeminiResult.Success)
+            assertEquals("החיבור תקין!", (res as GeminiResult.Success).data)
+
+            val req1 = server.takeRequest()
+            val req2 = server.takeRequest()
+            assertEquals("AQ.Ab8TestKey-123_xyz", req1.getHeader("x-goog-api-key"))
+            assertTrue(req1.body.readUtf8().contains("\"model\":\"gemini-helium\""))
+            assertTrue(req2.body.readUtf8().contains("\"model\":\"gemini-3.5-flash-lite\""))
         } finally {
             server.shutdown()
         }
@@ -143,10 +178,13 @@ class MainScreenViewModelTest {
         val server = MockWebServer()
         server.start()
         try {
+            // Both primary and fallback return 429 -> reports 429 gracefully
             server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+            server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+            // 401 does not retry fallback -> immediately reports invalid key
             server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
 
-            val client = GeminiApiClient(endpointUrl = server.url("/v1beta/interactions").toString())
+            val client = GeminiApiClient(endpointUrl = server.url("/v1/interactions").toString())
             val quotaRes = client.testConnection("some-key")
             assertTrue(quotaRes is GeminiResult.Error)
             assertEquals(429, (quotaRes as GeminiResult.Error).httpCode)
@@ -156,6 +194,33 @@ class MainScreenViewModelTest {
             assertEquals(401, (authRes as GeminiResult.Error).httpCode)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun `live gemini integration check when LIVE_GEMINI_TEST_KEY env var is provided`() = runTest {
+        val liveKey = System.getenv("LIVE_GEMINI_TEST_KEY")?.trim().orEmpty()
+        if (liveKey.isBlank()) return@runTest
+
+        val client = GeminiApiClient()
+        // Test with deliberate RTL invisible marks around the key to simulate mobile paste
+        val pastedKey = "\u200F  $liveKey \u200E\n"
+        val pingRes = client.testConnection(pastedKey)
+        assertTrue("Expected live testConnection Success but got $pingRes", pingRes is GeminiResult.Success)
+
+        val topic = TopicCatalog.getById(TopicCatalog.ARITH_9_WORD_PROBLEMS)
+        val genRes = client.generateQuestionsForTopic(
+            apiKey = pastedKey,
+            topic = topic,
+            difficulty = Difficulty.MEDIUM,
+            count = 2
+        )
+        assertTrue("Expected live generateQuestionsForTopic Success but got $genRes", genRes is GeminiResult.Success)
+        val questions = (genRes as GeminiResult.Success).data
+        assertEquals(2, questions.size)
+        questions.forEach { q ->
+            assertTrue(q.options.contains(q.correctAnswer))
+            assertTrue(q.explanationHebrew.isNotBlank())
         }
     }
 
